@@ -1,8 +1,12 @@
+import os
 import openpyxl
 import requests
 from datetime import datetime
 
-file_path = "test_data.xlsx"
+# Automatically finds the exact folder where updater.py is located
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+file_path = os.path.join(BASE_DIR, "test_data.xlsx")
+
 LOCAL_API_URL = "http://localhost:8080/stocks.json"
 
 def fetch_all_local_prices():
