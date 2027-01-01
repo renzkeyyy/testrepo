@@ -44,7 +44,7 @@ flowchart LR
 ```mermaid
 erDiagram
     RAW_DATA ||--o{ HISTORY : "tracks daily closes"
-    RAW_DATA ||--|| MAIN_VALUATION : "feeds formulas (read-only)"
+    RAW_DATA ||--|| MAIN_SUMMARY : "feeds formulas (read-only)"
 
     RAW_DATA {
         string Ticker_Symbol PK "Column C (e.g., URC, SECB)"
@@ -62,15 +62,15 @@ erDiagram
         float Percent_Change "Column E (%)"
     }
 
-    MAIN_VALUATION {
+    MAIN_SUMMARY {
         string Ticker "Formula =RawData!C_row"
         string Company_Name "Formula =RawData!B_row"
-        float Latest_Price "Formula =RawData!D_row"
+        float Latest_Close "Formula =RawData!D_row"
         float Daily_Change "Formula =RawData!E_row/100"
-        float Target_Buy_Price "Manual investor input"
-        float Target_Fair_Value "Manual investor input"
-        float Upside_Margin "Formula =(Fair-Price)/Price"
-        string Valuation_Signal "Formula BUY ZONE / HOLD / TAKE PROFIT"
+        int Logged_Days "Formula =COUNTIF(History!C, Ticker)"
+        float Avg_Close "Formula =AVERAGEIF(History!C, Ticker, History!D)"
+        float Vs_Average_Pct "Formula =(Latest-Avg)/Avg"
+        string Trend_Status "Formula ABOVE AVG / BELOW AVG / AT AVG"
     }
 ```
 

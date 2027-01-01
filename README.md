@@ -14,7 +14,7 @@ An automated Philippine Stock Exchange (PSE) stock price retriever, Excel-backed
   - Automatically backfills missed weekday sessions (up to 30 weekdays) and prevents same-day duplicate rows.
   - Handles locked Excel workbooks (`PermissionError`) and missing/delisted tickers gracefully without corrupting data.
 - **Formula-Safe Excel Backend (`test_data.xlsx`)**
-  - `main` — Investor's personal valuation sheet with live Excel formulas (`=RawData!D2`, target buy price, fair value upside %, `BUY ZONE / HOLD / TAKE PROFIT` signal). **Never overwritten by the Python pipeline.**
+  - `main` — Formula-protected summary sheet computed strictly from Phisix closing prices (`=RawData!D2`, `COUNTIF` logged days, `AVERAGEIF` historical average close, `vs. Average %`, and `ABOVE AVG / BELOW AVG` trend status). **Never overwritten by the Python pipeline.**
   - `RawData` — Isolated active watchlist snapshot (`Date`, `Company Name`, `Ticker Symbol`, `Last Traded Price`, `Percent Change`).
   - `History` — Append-only historical daily close log powering trend charts and archive viewing.
 - **Desktop Watchlist & Trend Viewer (`app.py` + `launcher.py`)**
