@@ -25,7 +25,7 @@ UNIVERSE_CACHE_TTL_SECONDS = 600
 PHT_TZ = timezone(timedelta(hours=8))
 
 _META_LOCK = threading.Lock()
-LAST_SYNC_META = {"source": None, "syncedAt": None, "error": None}
+LAST_SYNC_META = {"source": None, "syncedAt": None, "asOfDate": None, "error": None}
 
 _UNIVERSE_LOCK = threading.Lock()
 _UNIVERSE_CACHE = {"ts": 0.0, "symbols": [], "source": None}
@@ -35,13 +35,36 @@ def _now_pht() -> datetime:
     return datetime.now(PHT_TZ)
 
 
-def _record_sync_meta(source=None, error=None):
+def _record_sync_meta(source=None, error=None, as_of_date=None):
     with _META_LOCK:
         if source is not None:
             LAST_SYNC_META["source"] = source
-        if error is None:
+        if as_of_date is not None:
+            LAST_SYNC_META["asOfDate"] = as_of_date
+        if error is None and (source is not None or as_of_date is None):
             LAST_SYNC_META["syncedAt"] = _now_pht().strftime("%H:%M")
         LAST_SYNC_META["error"] = error
+
+
+def _extract_as_of_date(data: dict):
+    """Extracts YYYY-MM-DD trading session date from Phisix JSON 'as_of' field."""
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("as_of") or data.get("asOf")
+    if isinstance(raw, str):
+        m = re.match(r"^(\d{4}-\d{2}-\d{2})", raw.strip())
+        if m:
+            return m.group(1)
+    return None
+
+
+def _resolve_session_date(now_dt: datetime) -> str:
+    """Uses the actual PSE 'as_of' trading date when available so weekends/holidays aren't mis-logged."""
+    with _META_LOCK:
+        as_of = LAST_SYNC_META.get("asOfDate")
+    if as_of:
+        return as_of
+    return now_dt.strftime("%Y-%m-%d")
 
 
 def get_last_sync_meta() -> dict:
@@ -115,9 +138,11 @@ def fetch_live_quotes(tickers=None):
     try:
         response = requests.get(LOCAL_API_URL, timeout=2)
         if response.status_code == 200:
-            price_map = _parse_phisix_stocks(response.json())
+            payload = response.json()
+            price_map = _parse_phisix_stocks(payload)
             if price_map:
                 print("Connected to local Java Phisix microservice (localhost:8080).")
+                _record_sync_meta(as_of_date=_extract_as_of_date(payload))
                 _cache_universe_from_map(price_map, "Local Phisix")
                 return price_map, LOCAL_PHISIX_HISTORY_BASE, "Local Phisix"
         else:
@@ -130,9 +155,11 @@ def fetch_live_quotes(tickers=None):
         try:
             response = requests.get(url, timeout=8)
             if response.status_code == 200:
-                price_map = _parse_phisix_stocks(response.json())
+                payload = response.json()
+                price_map = _parse_phisix_stocks(payload)
                 if price_map:
                     print(f"Connected to public Phisix API ({url}).")
+                    _record_sync_meta(as_of_date=_extract_as_of_date(payload))
                     _cache_universe_from_map(price_map, "Public Phisix")
                     return price_map, PUBLIC_PHISIX_HISTORY_BASE, "Public Phisix"
         except requests.exceptions.RequestException:
@@ -222,7 +249,7 @@ def _ensure_history_sheet(workbook):
     if "History" not in workbook.sheetnames:
         history_sheet = workbook.create_sheet("History")
         history_sheet.append(
-            ["Date", "Company Name", "Ticker Symbol", "Last Traded price", "Percent Change"]
+            ["Date", "Company Name", "Ticker Symbol", "Last Traded Price", "Percent Change"]
         )
         return history_sheet
     return workbook["History"]
@@ -363,7 +390,8 @@ def add_stock_to_workbook(
         company_str = str(company_name or "").strip() or quote.get("name") or ticker_str
 
         now_dt = _now_pht()
-        today_str = now_dt.strftime("%Y-%m-%d")
+        today_str = _resolve_session_date(now_dt)
+        session_date = datetime.strptime(today_str, "%Y-%m-%d").date()
 
         target_row = last_populated_row + 1
         raw_sheet.cell(row=target_row, column=1, value=today_str)
@@ -375,11 +403,11 @@ def add_stock_to_workbook(
         history_sheet = _ensure_history_sheet(workbook)
         logged_row_index, last_close_by_ticker, _ = _index_history(history_sheet)
 
-        # Collect past weekday dates strictly before today for backfill
+        # Collect past weekday dates strictly before the active session date for backfill
         backfill_added = 0
         if history_base and backfill_days > 0:
             recent_weekdays = []
-            cursor = now_dt.date() - timedelta(days=1)
+            cursor = session_date - timedelta(days=1)
             while len(recent_weekdays) < backfill_days:
                 if cursor.weekday() < 5:
                     recent_weekdays.append(cursor.strftime("%Y-%m-%d"))
@@ -501,7 +529,8 @@ def update_workbook(file_path: str = FILE_PATH, backfill: bool = True) -> bool:
 
         print("Workbook loaded. Updating RawData and checking History...\n")
         now_dt = _now_pht()
-        today_str = now_dt.strftime("%Y-%m-%d")
+        today_str = _resolve_session_date(now_dt)
+        session_dt = datetime.strptime(today_str, "%Y-%m-%d")
 
         logged_row_index, last_close_by_ticker, logged_dates = _index_history(history_sheet)
 
@@ -514,7 +543,7 @@ def update_workbook(file_path: str = FILE_PATH, backfill: bool = True) -> bool:
                 logged_row_index=logged_row_index,
                 last_close_by_ticker=last_close_by_ticker,
                 latest_logged_date_str=latest_logged_date_str,
-                today_dt=now_dt,
+                today_dt=session_dt,
                 history_base=history_base,
             )
 

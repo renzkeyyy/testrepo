@@ -1,4 +1,15 @@
-*.xlsx
+# Python bytecode & caches
 __pycache__/
+*.py[cod]
+.pytest_cache/
 
-__pycache__/
+# Virtual environments
+.venv/
+venv/
+
+# Temporary Microsoft Excel lock files (keep test_data.xlsx tracked)
+~$*.xlsx
+*.tmp
+
+# Local runtime scheduler logs
+scripts/scheduler.log
